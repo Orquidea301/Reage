@@ -3,12 +3,14 @@ import 'dart:io'; // Necessário para a classe File
 import 'package:flutter/material.dart';
 import 'package:idosos/constants/colors.dart';
 import 'package:idosos/screens/workout_screen.dart';
+import 'package:idosos/services/user_service.dart'; // Importe o seu novo serviço
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'report_screen.dart';
 
 /// [ProfileScreen] é o ecrã principal de perfil e hub de navegação do ReAge.
 /// Gere a troca de abas (Treino, Relatório e Perfil) e exibe/edita as informações
-/// recolhidas do utilizador (nome, foto, altura, peso e idade).
+/// recolhidas do utilizador sincronizadas com o banco de dados MariaDB.
 class ProfileScreen extends StatefulWidget {
   final String userName;
   final String userHeight;
@@ -37,8 +39,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late String _currentHeight;
   late String _currentWeight;
   late String _currentAge;
+  String? _profilePhotoUrl;
   String _healthCondition = 'Mobilidade leve • Sem dores agudas';
   String _reminderTime = 'Todos os dias às 09:00';
+  bool _isSaving = false;
 
   @override
   void initState() {
@@ -47,6 +51,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _currentHeight = widget.userHeight;
     _currentWeight = widget.userWeight;
     _currentAge = widget.userAge;
+
+    // Carrega os dados salvos no dispositivo e busca atualizações do banco
+    _carregarDadosSessao();
+  }
+
+  // Busca os dados gravados no SharedPreferences e opcionalmente no Banco
+  void _carregarDadosSessao() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    // Tenta carregar dados atualizados do banco via UserService se houver conexão
+    final dadosServidor = await UserService.obterDadosUsuario();
+
+    if (!mounted) return;
+
+    setState(() {
+      if (dadosServidor != null) {
+        // Se o servidor retornou dados do MariaDB, usa-os!
+        _currentName = dadosServidor['name'] ?? _currentName;
+        _currentHeight = dadosServidor['height']?.toString() ?? _currentHeight;
+        _currentWeight = dadosServidor['weight']?.toString() ?? _currentWeight;
+        _currentAge = dadosServidor['age']?.toString() ?? _currentAge;
+        _profilePhotoUrl = dadosServidor['profilePhotoUrl']?.toString();
+      } else {
+        // Fallback local caso offline
+        final emailSalvo = prefs.getString('user_email');
+        if (emailSalvo != null &&
+            emailSalvo.isNotEmpty &&
+            _currentName == 'Visitante') {
+          _currentName = emailSalvo.split('@')[0];
+          _currentName =
+              _currentName[0].toUpperCase() + _currentName.substring(1);
+        }
+      }
+    });
   }
 
   // Atualiza o índice da aba ativa na barra de navegação inferior
@@ -56,7 +94,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
   }
 
-  // Diálogo interativo para editar Altura, Peso e Idade
+  // Diálogo interativo para editar Altura, Peso e Idade com salvamento no Banco
   void _showEditMetricsDialog() {
     final heightController = TextEditingController(text: _currentHeight);
     final weightController = TextEditingController(text: _currentWeight);
@@ -103,13 +141,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            onPressed: () {
-              setState(() {
-                _currentHeight = heightController.text;
-                _currentWeight = weightController.text;
-                _currentAge = ageController.text;
-              });
-              Navigator.pop(context);
+            onPressed: () async {
+              // Mostra indicador de carregamento ou executa a chamada
+              bool sucesso = await UserService.atualizarMedidas(
+                peso: weightController.text,
+                altura: heightController.text,
+                idade: ageController.text,
+              );
+
+              if (!mounted) return;
+
+              if (sucesso) {
+                setState(() {
+                  _currentHeight = heightController.text;
+                  _currentWeight = weightController.text;
+                  _currentAge = ageController.text;
+                });
+                Navigator.pop(context);
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text(
+                      'Medidas salvas no banco de dados com sucesso!',
+                    ),
+                    backgroundColor: Colors.green,
+                  ),
+                );
+              } else {
+                Navigator.pop(context);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Erro ao atualizar no banco de dados.'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
             },
             child: const Text(
               'Guardar',
@@ -284,6 +350,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 width: 75,
                                 height: 75,
                                 fit: BoxFit.cover,
+                              )
+                            : _profilePhotoUrl != null &&
+                                  _profilePhotoUrl!.isNotEmpty
+                            ? Image.network(
+                                _profilePhotoUrl!,
+                                width: 75,
+                                height: 75,
+                                fit: BoxFit.cover,
+                                errorBuilder: (context, error, stackTrace) {
+                                  return const Icon(
+                                    Icons.person,
+                                    size: 48,
+                                    color: AppColors.primaryYellow,
+                                  );
+                                },
                               )
                             : const Padding(
                                 padding: EdgeInsets.all(12.0),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:idosos/constants/colors.dart';
+import 'package:idosos/services/auth_service.dart';
 import 'package:idosos/widgets/custom_input.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'goals_screen.dart';
 
@@ -17,6 +19,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _passwordController = TextEditingController();
 
   String _selectedRole = 'O próprio idoso';
+  bool _isLoading = false;
 
   @override
   void dispose() {
@@ -24,6 +27,92 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  // Função de cadastro ligada ao Spring Boot e MariaDB
+  void _fazerCadastro() async {
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final password = _passwordController.text.trim();
+
+    // Validação dos campos
+    if (name.isEmpty || email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Por favor, preencha todos os campos.')),
+      );
+      return;
+    }
+
+    if (password.length < 8) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('A senha deve ter pelo menos 8 caracteres.'),
+        ),
+      );
+      return;
+    }
+
+    // Diagnóstico
+    debugPrint('================================');
+    debugPrint('BOTAO CADASTRAR FOI CLICADO');
+    debugPrint('Nome: $name');
+    debugPrint('Email: $email');
+    debugPrint('Perfil: $_selectedRole');
+    debugPrint('================================');
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    bool sucesso = false;
+
+    try {
+      debugPrint('INICIANDO REQUISICAO AO AUTH SERVICE');
+
+      sucesso = await AuthService.register(
+        name,
+        email,
+        password,
+        'Perfil: $_selectedRole',
+      ).timeout(const Duration(seconds: 20));
+
+      debugPrint('RESPOSTA DO CADASTRO: $sucesso');
+    } catch (e) {
+      debugPrint('ERRO DURANTE O CADASTRO: $e');
+    } finally {
+      // Garante que o carregamento será encerrado
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+
+    if (!mounted) return;
+
+    if (sucesso) {
+      debugPrint('CADASTRO REALIZADO COM SUCESSO');
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_email', email);
+
+      if (!mounted) return;
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => GoalsScreen(userName: name)),
+      );
+    } else {
+      debugPrint('CADASTRO FALHOU');
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Erro ao criar conta. Verifique a conexão ou se o e-mail já está cadastrado.',
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -166,33 +255,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     elevation: 2,
                   ),
-                  onPressed: () {
-                    if (_nameController.text.trim().isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Informe seu nome para continuar.'),
+                  onPressed: _isLoading ? null : _fazerCadastro,
+                  child: _isLoading
+                      ? const CircularProgressIndicator(color: Colors.black)
+                      : const Text(
+                          'Criar conta',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black,
+                            fontFamily: 'Times New Roman',
+                          ),
                         ),
-                      );
-                      return;
-                    }
-
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            GoalsScreen(userName: _nameController.text.trim()),
-                      ),
-                    );
-                  },
-                  child: const Text(
-                    'Criar conta',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.black,
-                      fontFamily: 'Times New Roman',
-                    ),
-                  ),
                 ),
               ),
               const SizedBox(height: 20),

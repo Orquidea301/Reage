@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:idosos/constants/colors.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../services/auth_service.dart';
 import 'profile_screen.dart';
 
 // Permite carregar uma fotografia de perfil
@@ -38,7 +40,7 @@ class _ProfilePhotoScreenState extends State<ProfilePhotoScreen> {
 
   final ImagePicker _picker = ImagePicker();
 
-  // Abre a galeria do dispositivo para selecionar a imagem
+  // Abre a galeria para selecionar uma imagem
   Future<void> _pickImage() async {
     try {
       final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
@@ -57,28 +59,78 @@ class _ProfilePhotoScreenState extends State<ProfilePhotoScreen> {
     }
   }
 
-  // Salva e prossegue para o perfil principal
+  // Salva os dados do perfil no banco e prossegue
   Future<void> _saveAndProceed() async {
     setState(() {
       _isLoading = true;
     });
 
-    await Future.delayed(const Duration(seconds: 2));
+    try {
+      // Recupera o email salvo durante o cadastro/login
+      final prefs = await SharedPreferences.getInstance();
 
-    if (!mounted) return;
+      final email = prefs.getString('user_email');
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (context) => ProfileScreen(
-          userName: widget.userName,
-          userHeight: widget.userHeight,
-          userWeight: widget.userWeight,
-          userAge: widget.userAge,
-          userPhoto: _selectedImage,
+      if (email == null || email.isEmpty) {
+        throw Exception('Email do usuário não encontrado.');
+      }
+
+      // Envia os dados do perfil para a API
+      final sucesso = await AuthService.updateProfile(
+        email: email,
+        weight: widget.userWeight,
+        height: widget.userHeight,
+        age: widget.userAge,
+        goal: widget.selectedGoal,
+        activityLevel: widget.activityLevel,
+        bodyConcerns: widget.bodyConcerns.join(', '),
+      );
+
+      if (!mounted) return;
+
+      // Verifica se a atualização foi bem-sucedida
+      if (!sucesso) {
+        throw Exception('Não foi possível atualizar o perfil.');
+      }
+
+
+      // Enviar foto para o servidor, caso tenha sido escolhida
+      if (_selectedImage != null) {
+        final photoUrl = await AuthService.uploadProfilePhoto(
+          email: email,
+          photo: _selectedImage!,
+        );
+
+        if (photoUrl == null) {
+          throw Exception('Não foi possível salvar a foto de perfil.');
+        }
+
+        print('Foto salva no servidor: $photoUrl');
+      }
+
+      // Atualização concluída: abre o perfil
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) => ProfileScreen(
+            userName: widget.userName,
+            userHeight: widget.userHeight,
+            userWeight: widget.userWeight,
+            userAge: widget.userAge,
+            userPhoto: _selectedImage,
+          ),
         ),
-      ),
-    );
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Erro ao salvar perfil: $e')));
+
+      setState(() {
+        _isLoading = false;
+      });
+    }
   }
 
   @override
@@ -153,8 +205,10 @@ class _ProfilePhotoScreenState extends State<ProfilePhotoScreen> {
                 fontFamily: 'Times New Roman',
               ),
               textAlign: TextAlign.center,
-            ),
+           ),
+
             const SizedBox(height: 8),
+
             const Text(
               'Escolha uma imagem ou continue sem foto.',
               style: TextStyle(
@@ -164,6 +218,7 @@ class _ProfilePhotoScreenState extends State<ProfilePhotoScreen> {
               ),
               textAlign: TextAlign.center,
             ),
+
             const SizedBox(height: 40),
 
             // Círculo interativo da foto
@@ -225,6 +280,7 @@ class _ProfilePhotoScreenState extends State<ProfilePhotoScreen> {
                 ),
               ),
             ),
+
             const SizedBox(height: 40),
 
             // Botão para avançar com ou sem foto

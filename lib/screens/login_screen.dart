@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:idosos/constants/colors.dart';
 import 'package:idosos/screens/profile_screen.dart';
+import 'package:idosos/services/user_service.dart'; // Importa o UserService correto
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'register_screen.dart';
 
@@ -14,6 +16,54 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  bool _isLoading = false; // Controla o estado de carregamento
+
+  // Função para realizar o login via API Spring Boot
+  void _fazerLogin() async {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text.trim();
+
+    if (email.isEmpty || password.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Por favor, preencha todos os campos.')),
+      );
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    // Chama o back-end Spring Boot usando o UserService
+    bool sucesso = await UserService.fazerLogin(
+      email: email,
+      password: password,
+    );
+
+    setState(() => _isLoading = false);
+
+    if (!mounted) return;
+
+    if (sucesso) {
+      // O UserService já guarda o e-mail, mas reforçamos aqui por segurança
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_email', email);
+
+      // Opcional: Busca os dados completos do utilizador logado para validar o carregamento
+      var dadosUsuario = await UserService.obterDadosUsuario();
+      print('Utilizador logado com sucesso! Dados carregados: $dadosUsuario');
+
+      // Vai para a tela de perfil/principal
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const ProfileScreen()),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Email ou senha inválidos, ou erro de conexão.'),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +75,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 1. Logotipo e nome ReAge centralizados no topo (como na 1ª imagem)
+              // 1. Logotipo e nome ReAge centralizados no topo
               Center(
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -97,14 +147,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     borderSide: const BorderSide(
                       color: Color(0xFFFFB703),
                       width: 1.5,
-                    ), // Amarelo vivo
+                    ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: const BorderSide(
                       color: Color(0xFFFFB703),
                       width: 1.5,
-                    ), // Amarelo vivo
+                    ),
                   ),
                 ),
               ),
@@ -136,49 +186,43 @@ class _LoginScreenState extends State<LoginScreen> {
                     borderSide: const BorderSide(
                       color: Color(0xFFFFB703),
                       width: 1.5,
-                    ), // Amarelo vivo
+                    ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
                     borderSide: const BorderSide(
                       color: Color(0xFFFFB703),
                       width: 1.5,
-                    ), // Amarelo vivo
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 32),
 
-              // 5. Botão "Entrar" com o amarelo vivo correto e texto em NEGRITO
+              // 5. Botão "Entrar" com integração à API
               SizedBox(
                 width: double.infinity,
                 height: 55,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(
-                      0xFFFFB703,
-                    ), // Amarelo vibrante pedido
+                    backgroundColor: const Color(0xFFFFB703),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),
                     elevation: 2,
                   ),
-                  onPressed: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(builder: (context) => ProfileScreen()),
-                    );
-                  },
-                  child: const Text(
-                    'Entrar',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold, // Negrito bem destacado
-                      color: Colors
-                          .black, // Texto em preto para contraste perfeito
-                      fontFamily: 'Times New Roman',
-                    ),
-                  ),
+                  onPressed: _isLoading ? null : _fazerLogin,
+                  child: _isLoading
+                      ? const CircularProgressIndicator(color: Colors.black)
+                      : const Text(
+                          'Entrar',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black,
+                            fontFamily: 'Times New Roman',
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 24),
